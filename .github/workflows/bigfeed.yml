@@ -5,7 +5,6 @@ on:
     - cron: '0 2 * * *'
   workflow_dispatch:
 
-# Grant the cloud runner permission to save the CSV file back into your repository
 permissions:
   contents: write
 
@@ -18,38 +17,62 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download XML and Generate Clean CSV
-        shell: powershell
+        shell: pwsh
         run: |
-          # 1. Prepare file paths and URL
           $xmlUrl = "http://82.71.89.70:3011/google/tjxomqEeiITnjqPKAJRHEhhOD0jqhbq3"
           $xmlPath = "${{ github.workspace }}\largefile.xml"
           $csvPath = "${{ github.workspace }}\big-feed.csv"
-          
-          # 2. Download the XML file
+
           Write-Host "Downloading XML file..."
           Invoke-WebRequest -Uri $xmlUrl -OutFile $xmlPath
-          
-          # 3. Process data and keep descriptions intact
-          Write-Host "Processing data..."
-          [xml]$xml = Get-Content -Path $xmlPath
-          $items = $xml.SelectNodes("//item")
-          if ($items.Count -eq 0) { $items = $xml.SelectNodes("//entry") }
-          
-          $csvData = foreach ($item in $items) {
-              $productObj = [ordered]@{}
-              foreach ($prop in $item.ChildNodes) {
-                  $productObj[$prop.LocalName] = $prop.InnerText.Trim()
-              }
-              [PSCustomObject]$productObj
+
+          if (Test-Path $csvPath) {
+              Remove-Item $csvPath -Force
           }
-          
-          $csvData | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8
-          Write-Host "CSV generated successfully!"
+
+          Write-Host "Streaming XML and generating CSV with blank descriptions..."
+          $settings = New-Object System.Xml.XmlReaderSettings
+          $settings.IgnoreWhitespace = $true
+
+          $reader = [System.Xml.XmlReader]::Create($xmlPath, $settings)
+          $count = 0
+
+          try {
+              while ($reader.Read()) {
+                  if ($reader.NodeType -eq [System.Xml.XmlNodeType]::Element -and ($reader.Name -eq "item" -or $reader.Name -eq "entry")) {
+                      $subReader = $reader.ReadSubtree()
+                      $doc = New-Object System.Xml.XmlDocument
+                      $doc.Load($subReader)
+                      $subReader.Close()
+
+                      $root = $doc.DocumentElement
+                      $productObj = [ordered]@{}
+
+                      foreach ($prop in $root.ChildNodes) {
+                          if ($prop.NodeType -eq [System.Xml.XmlNodeType]::Element) {
+                              if ($prop.LocalName -eq "description") {
+                                  $productObj[$prop.LocalName] = ""
+                              } else {
+                                  $productObj[$prop.LocalName] = $prop.InnerText.Trim()
+                              }
+                          }
+                      }
+
+                      [PSCustomObject]$productObj | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8 -Append
+                      $count++
+                  }
+              }
+          }
+          finally {
+              $reader.Close()
+          }
+
+          Write-Host "CSV generated successfully! Total items processed: $count"
 
       - name: Commit and Push clean CSV back to GitHub
         run: |
           git config --global user.name 'Feed Bot'
           git config --global user.email 'bot@github.com'
           git add big-feed.csv
-          git commit -m "Automated update of product feed CSV with descriptions" || exit 0
+          git commit -m "Automated update of product feed CSV with blank descriptions" || exit 0
           git push
