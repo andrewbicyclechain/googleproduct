@@ -35,7 +35,7 @@ jobs:
               "availability", "price", "sale_price", "brand", "gtin", "mpn",
               "condition", "product_type", "google_product_category",
               "size", "color", "gender", "age_group", "material", "pattern",
-              "cost_of_goods_sold", "shipping_weight",
+              "cost_of_goods_sold","item_group_id", "shipping_weight",
               "custom_label_0", "custom_label_1", "custom_label_2",
               "custom_label_3", "custom_label_4", "description"
           )
