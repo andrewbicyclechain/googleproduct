@@ -1,4 +1,4 @@
-name: Scheduled Product Feed Sync 2
+name: Scheduled Product Feed Sync bignd
 
 on:
   schedule:
