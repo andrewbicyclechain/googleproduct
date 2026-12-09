@@ -1,78 +1,29 @@
-name: Scheduled Product Feed Sync Full
+# Define all expected columns up front so every row has identical keys
+$allColumns = @(
+    "id", "title", "link", "image_link", "additional_image_link",
+    "availability", "price", "sale_price", "brand", "gtin", "mpn",
+    "condition", "product_type", "google_product_category",
+    "size", "color", "gender", "age_group", "material", "pattern",
+    "cost_of_goods_sold", "shipping_weight",
+    "custom_label_0", "custom_label_1", "custom_label_2",
+    "custom_label_3", "custom_label_4", "description"
+)
 
-on:
-  schedule:
-    - cron: '0 2 * * *'
-  workflow_dispatch:
+# ... inside your while loop after $root = $doc.DocumentElement:
+$productObj = [ordered]@{}
+foreach ($col in $allColumns) {
+    $productObj[$col] = ""
+}
 
-permissions:
-  contents: write
+foreach ($prop in $root.ChildNodes) {
+    if ($prop.NodeType -eq [System.Xml.XmlNodeType]::Element) {
+        $key = $prop.LocalName
+        if ($key -eq "description") {
+            $productObj["description"] = ""
+        } else {
+            $productObj[$key] = $prop.InnerText.Trim()
+        }
+    }
+}
 
-jobs:
-  build:
-    runs-on: windows-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Download XML and Generate Clean CSV
-        shell: pwsh
-        run: |
-          $xmlUrl = "http://82.71.89.70:3011/google/tjxomqEeiITnjqPKAJRHEhhOD0jqhbq3"
-          $xmlPath = "${{ github.workspace }}\largefile.xml"
-          $csvPath = "${{ github.workspace }}\big-feed.csv"
-
-          Write-Host "Downloading XML file..."
-          Invoke-WebRequest -Uri $xmlUrl -OutFile $xmlPath
-
-          if (Test-Path $csvPath) {
-              Remove-Item $csvPath -Force
-          }
-
-          Write-Host "Streaming XML and generating CSV with blank descriptions..."
-          $settings = New-Object System.Xml.XmlReaderSettings
-          $settings.IgnoreWhitespace = $true
-
-          $reader = [System.Xml.XmlReader]::Create($xmlPath, $settings)
-          $count = 0
-
-          try {
-              while ($reader.Read()) {
-                  if ($reader.NodeType -eq [System.Xml.XmlNodeType]::Element -and ($reader.Name -eq "item" -or $reader.Name -eq "entry")) {
-                      $subReader = $reader.ReadSubtree()
-                      $doc = New-Object System.Xml.XmlDocument
-                      $doc.Load($subReader)
-                      $subReader.Close()
-
-                      $root = $doc.DocumentElement
-                      $productObj = [ordered]@{}
-
-                      foreach ($prop in $root.ChildNodes) {
-                          if ($prop.NodeType -eq [System.Xml.XmlNodeType]::Element) {
-                              if ($prop.LocalName -eq "description") {
-                                  $productObj[$prop.LocalName] = ""
-                              } else {
-                                  $productObj[$prop.LocalName] = $prop.InnerText.Trim()
-                              }
-                          }
-                      }
-
-                      [PSCustomObject]$productObj | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8 -Append
-                      $count++
-                  }
-              }
-          }
-          finally {
-              $reader.Close()
-          }
-
-          Write-Host "CSV generated successfully! Total items processed: $count"
-
-      - name: Commit and Push clean CSV back to GitHub
-        run: |
-          git config --global user.name 'Feed Bot'
-          git config --global user.email 'bot@github.com'
-          git add big-feed.csv
-          git commit -m "Automated update of product feed CSV with blank descriptions" || exit 0
-          git push
+[PSCustomObject]$productObj | Export-Csv -Path $csvPath -NoTypeInformation -Encoding UTF8 -Append
